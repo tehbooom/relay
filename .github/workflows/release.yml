@@ -1,0 +1,112 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - v*
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag or ref to build (defaults to current ref name)
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            archive: tar.gz
+            bin: relay
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            archive: tar.gz
+            bin: relay
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            archive: tar.gz
+            bin: relay
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            archive: tar.gz
+            bin: relay
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive: zip
+            bin: relay.exe
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag != '' && inputs.tag || github.ref }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: cargo build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Package (Unix)
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        env:
+          VERSION: ${{ inputs.tag != '' && inputs.tag || github.ref_name }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          pkg="relay-${VERSION}-${TARGET}"
+          mkdir -p "${pkg}"
+          cp "target/${TARGET}/release/${{ matrix.bin }}" "${pkg}/"
+          cp README.md LICENSE "${pkg}/"
+          tar -czf "relay-${VERSION}-${TARGET}.tar.gz" "${pkg}"
+
+      - name: Package (Windows)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.tag != '' && inputs.tag || github.ref_name }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          $pkg = "relay-$env:VERSION-$env:TARGET"
+          New-Item -ItemType Directory -Force -Path $pkg | Out-Null
+          Copy-Item "target/$env:TARGET/release/${{ matrix.bin }}" "$pkg/"
+          Copy-Item README.md, LICENSE "$pkg/"
+          Compress-Archive -Path $pkg -DestinationPath "relay-$env:VERSION-$env:TARGET.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relay-${{ matrix.target }}
+          path: relay-${{ inputs.tag != '' && inputs.tag || github.ref_name }}-${{ matrix.target }}.${{ matrix.archive }}
+
+  release:
+    name: release
+    needs: build
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate checksums
+        shell: bash
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist/*
