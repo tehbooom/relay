@@ -1978,7 +1978,7 @@ mod tests {
             "id": id,
             "number": 1,
             "title": "Test PR",
-            "url": format!("https://github.com/acme/repo/pull/1"),
+            "url": "https://github.com/acme/repo/pull/1",
             "state": state,
             "isDraft": false,
             "createdAt": "2024-01-01T00:00:00Z",

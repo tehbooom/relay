@@ -236,10 +236,9 @@ fn parse_search_age_days(token: &str) -> Option<u64> {
     let lower = token.to_ascii_lowercase();
     let rest = if let Some(s) = lower.strip_prefix("days:") {
         s
-    } else if let Some(s) = lower.strip_prefix("age:") {
-        s.strip_suffix('d').unwrap_or(s)
     } else {
-        return None;
+        let s = lower.strip_prefix("age:")?;
+        s.strip_suffix('d').unwrap_or(s)
     };
     let n = rest.parse::<u64>().ok()?;
     (n > 0).then_some(n)
